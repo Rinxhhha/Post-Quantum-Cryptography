@@ -29,17 +29,41 @@ function loadStoredOverrides() {
   }
 }
 
+function saveStoredOverrides(all) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+function isValidSupabaseUrl(url) {
+  if (!url || url.includes('YOUR_')) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function getProfileConfig(accountId) {
   const meta = ACCOUNT_META[accountId] || ACCOUNT_META.primary;
   const overrides = loadStoredOverrides()[accountId] || {};
+  const hasOverride = Boolean(overrides.url || overrides.key);
   const url = (overrides.url ?? meta.envUrl ?? '').trim();
   const key = (overrides.key ?? meta.envKey ?? '').trim();
-  const isUrlValid = /^https?:\/\/.+/i.test(url) && !url.includes('YOUR_');
+  const isUrlValid = isValidSupabaseUrl(url);
   const isKeyValid = key.length > 10 && !key.includes('YOUR_');
   return {
     ...meta,
     url,
     key,
+    hasOverride,
     configured: isUrlValid && isKeyValid,
     hasKeyOnly: !isUrlValid && isKeyValid,
   };
@@ -51,13 +75,13 @@ export function saveProfileConfig(accountId, { url, key }) {
     url: (url || '').trim(),
     key: (key || '').trim(),
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  saveStoredOverrides(all);
 }
 
 export function clearProfileOverride(accountId) {
   const all = loadStoredOverrides();
   delete all[accountId];
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  saveStoredOverrides(all);
 }
 
 const clientCache = new Map();
@@ -84,12 +108,16 @@ export async function testSupabaseConnection(accountId) {
       ok: false,
       needsUrl: cfg.hasKeyOnly,
       message: cfg.hasKeyOnly
-        ? `Publishable key loaded for ${cfg.label}, but Supabase Project URL (https://<ref>.supabase.co) is missing.`
-        : `Configure Supabase Project URL and Publishable Key for ${cfg.label}.`,
+        ? `Key loaded for ${cfg.label}, but a valid https:// Project URL is missing.`
+        : `Configure Project URL and Publishable Key for ${cfg.label}.`,
     };
   }
   const client = getSupabaseClient(accountId);
-  const { error } = await client.from('pqc_sessions').select('id').limit(1);
+  const [sessionsCheck, benchmarksCheck] = await Promise.all([
+    client.from('pqc_sessions').select('id').limit(1),
+    client.from('pqc_benchmarks').select('id').limit(1),
+  ]);
+  const error = sessionsCheck.error || benchmarksCheck.error;
   if (error) {
     return {
       ok: false,
@@ -100,7 +128,7 @@ export async function testSupabaseConnection(accountId) {
           : undefined,
     };
   }
-  return { ok: true, message: `Connected to ${cfg.label} (Supabase PostgreSQL)` };
+  return { ok: true, message: `Connected to ${cfg.label}` };
 }
 
 export async function savePqcSession(accountId, fullResult, message) {
@@ -193,4 +221,11 @@ export async function fetchPqcBenchmarks(accountId, limit = 25) {
     .limit(limit);
   if (error) throw error;
   return data || [];
+}
+
+export async function deletePqcBenchmark(accountId, id) {
+  const client = getSupabaseClient(accountId);
+  if (!client) return;
+  const { error } = await client.from('pqc_benchmarks').delete().eq('id', id);
+  if (error) throw error;
 }

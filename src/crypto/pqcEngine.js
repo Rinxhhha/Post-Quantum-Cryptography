@@ -1,5 +1,8 @@
 import { ml_kem512, ml_kem768, ml_kem1024 } from '@noble/post-quantum/ml-kem';
 
+const HKDF_SALT = new TextEncoder().encode('Q-Shield-PQC-Demo-Salt-v1');
+const HKDF_INFO = new TextEncoder().encode('Q-Shield-AES-256-GCM-Key-v1');
+
 export const ALGORITHMS = {
   'rsa-2048': {
     id: 'rsa-2048',
@@ -7,9 +10,9 @@ export const ALGORITHMS = {
     shortName: 'RSA-2048',
     family: 'Classical Asymmetric',
     standard: 'PKCS#1 v2.2 / RFC 8017',
-    assumption: 'Integer Factorization Problem',
+    assumption: 'Integer Factorization',
     quantumStatus: 'vulnerable',
-    nistLevel: 'Legacy (~112-bit classical, 0-bit post-quantum)',
+    nistLevel: '~112-bit classical, 0-bit PQ',
     modulusLength: 2048,
     kind: 'rsa',
   },
@@ -19,9 +22,9 @@ export const ALGORITHMS = {
     shortName: 'RSA-3072',
     family: 'Classical Asymmetric',
     standard: 'PKCS#1 v2.2 / RFC 8017',
-    assumption: 'Integer Factorization Problem',
+    assumption: 'Integer Factorization',
     quantumStatus: 'vulnerable',
-    nistLevel: 'Level 0 PQ (128-bit classical, 0-bit post-quantum)',
+    nistLevel: '128-bit classical, 0-bit PQ',
     modulusLength: 3072,
     kind: 'rsa',
   },
@@ -31,9 +34,9 @@ export const ALGORITHMS = {
     shortName: 'ML-KEM-512',
     family: 'Post-Quantum Lattice',
     standard: 'NIST FIPS 203',
-    assumption: 'Module Learning With Errors (MLWE)',
+    assumption: 'Module-LWE',
     quantumStatus: 'quantum-safe',
-    nistLevel: 'NIST Security Category 1 (AES-128 equiv.)',
+    nistLevel: 'NIST Cat. 1 (AES-128 equiv.)',
     impl: ml_kem512,
     kind: 'ml-kem',
   },
@@ -43,9 +46,9 @@ export const ALGORITHMS = {
     shortName: 'ML-KEM-768',
     family: 'Post-Quantum Lattice',
     standard: 'NIST FIPS 203',
-    assumption: 'Module Learning With Errors (MLWE)',
+    assumption: 'Module-LWE',
     quantumStatus: 'quantum-safe',
-    nistLevel: 'NIST Security Category 3 (AES-192 equiv.)',
+    nistLevel: 'NIST Cat. 3 (AES-192 equiv.)',
     impl: ml_kem768,
     kind: 'ml-kem',
   },
@@ -55,36 +58,71 @@ export const ALGORITHMS = {
     shortName: 'ML-KEM-1024',
     family: 'Post-Quantum Lattice',
     standard: 'NIST FIPS 203',
-    assumption: 'Module Learning With Errors (MLWE)',
+    assumption: 'Module-LWE',
     quantumStatus: 'quantum-safe',
-    nistLevel: 'NIST Security Category 5 (AES-256 equiv.)',
+    nistLevel: 'NIST Cat. 5 (AES-256 equiv.)',
     impl: ml_kem1024,
     kind: 'ml-kem',
   },
 };
 
 export function toHex(bytes, maxBytes = null) {
+  if (!bytes) return '';
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const slice = maxBytes && arr.length > maxBytes ? arr.subarray(0, maxBytes) : arr;
   const hex = Array.from(slice, (b) => b.toString(16).padStart(2, '0')).join('');
-  return maxBytes && arr.length > maxBytes ? `${hex}… (+${arr.length - maxBytes} bytes)` : hex;
+  return maxBytes && arr.length > maxBytes ? `${hex}… (+${arr.length - maxBytes} B)` : hex;
 }
 
 export function bytesEqual(a, b) {
   if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
   for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
+    diff |= a[i] ^ b[i];
   }
-  return true;
+  return diff === 0;
 }
 
-function assertSubtleCrypto() {
-  if (typeof window === 'undefined' || !window.crypto?.subtle) {
+function assertCryptoContext() {
+  if (
+    typeof window === 'undefined' ||
+    !window.crypto?.subtle ||
+    !window.crypto?.getRandomValues
+  ) {
     throw new Error(
-      'Web Crypto API (crypto.subtle) requires a secure context (localhost or HTTPS).'
+      'Web Crypto API requires a secure browser context (localhost or HTTPS).'
     );
   }
-  return window.crypto.subtle;
+  return window.crypto;
+}
+
+/**
+ * Derives a domain-separated 256-bit AES-GCM CryptoKey from a KEM shared secret
+ * using HKDF-SHA-256.
+ */
+async function deriveAesGcmKey(subtle, sharedSecret, usage) {
+  if (!sharedSecret || sharedSecret.length === 0) {
+    throw new Error('Shared secret is empty; cannot derive AES-256-GCM key.');
+  }
+  const baseKey = await subtle.importKey(
+    'raw',
+    sharedSecret,
+    { name: 'HKDF' },
+    false,
+    ['deriveKey']
+  );
+  return subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: HKDF_SALT,
+      info: HKDF_INFO,
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    [usage]
+  );
 }
 
 /**
@@ -96,7 +134,8 @@ export async function runKeyEstablishment(algoId) {
   if (!spec) throw new Error(`Unknown algorithm: ${algoId}`);
 
   if (spec.kind === 'rsa') {
-    const subtle = assertSubtleCrypto();
+    const cryptoApi = assertCryptoContext();
+    const subtle = cryptoApi.subtle;
 
     const t0 = performance.now();
     const keyPair = await subtle.generateKey(
@@ -118,9 +157,9 @@ export async function runKeyEstablishment(algoId) {
     const publicKeyBytes = new Uint8Array(spkiBuf);
     const secretKeyBytes = new Uint8Array(pkcs8Buf);
 
-    // Alice generates a fresh 256-bit shared secret and wraps it using Bob's RSA public key
+    // Alice generates a fresh 256-bit secret and wraps it with Bob's RSA public key
     const t2 = performance.now();
-    const aliceSecret = window.crypto.getRandomValues(new Uint8Array(32));
+    const aliceSecret = cryptoApi.getRandomValues(new Uint8Array(32));
     const wrappedBuf = await subtle.encrypt(
       { name: 'RSA-OAEP' },
       keyPair.publicKey,
@@ -129,7 +168,7 @@ export async function runKeyEstablishment(algoId) {
     const cipherText = new Uint8Array(wrappedBuf);
     const t3 = performance.now();
 
-    // Bob unwraps the 256-bit shared secret with his RSA private key
+    // Bob unwraps the 256-bit secret with his RSA private key
     const t4 = performance.now();
     const unwrappedBuf = await subtle.decrypt(
       { name: 'RSA-OAEP' },
@@ -162,6 +201,7 @@ export async function runKeyEstablishment(algoId) {
   }
 
   // ML-KEM (FIPS 203)
+  assertCryptoContext();
   const kem = spec.impl;
 
   const t0 = performance.now();
@@ -199,22 +239,19 @@ export async function runKeyEstablishment(algoId) {
 }
 
 /**
- * Encrypts a UTF-8 message using AES-256-GCM with the established 32-byte shared secret.
+ * Encrypts a UTF-8 message using AES-256-GCM with an HKDF-SHA-256 key
+ * derived from the established 256-bit shared secret.
  */
 export async function encryptWithAesGcm(message, aliceSecret, bobSecret) {
-  const subtle = assertSubtleCrypto();
+  const cryptoApi = assertCryptoContext();
+  const subtle = cryptoApi.subtle;
+  const safeMessage = typeof message === 'string' ? message : String(message ?? '');
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
-  const plaintextBytes = encoder.encode(message);
-  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const plaintextBytes = encoder.encode(safeMessage);
+  const iv = cryptoApi.getRandomValues(new Uint8Array(12));
 
-  const aliceAesKey = await subtle.importKey(
-    'raw',
-    aliceSecret,
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt']
-  );
+  const aliceAesKey = await deriveAesGcmKey(subtle, aliceSecret, 'encrypt');
 
   const t0 = performance.now();
   const encryptedBuf = await subtle.encrypt(
@@ -225,17 +262,10 @@ export async function encryptWithAesGcm(message, aliceSecret, bobSecret) {
   const t1 = performance.now();
 
   const fullOutput = new Uint8Array(encryptedBuf);
-  // Web Crypto appends the 16-byte authentication tag to the end of the ciphertext
   const ciphertextOnly = fullOutput.subarray(0, fullOutput.length - 16);
   const authTag = fullOutput.subarray(fullOutput.length - 16);
 
-  const bobAesKey = await subtle.importKey(
-    'raw',
-    bobSecret,
-    { name: 'AES-GCM' },
-    false,
-    ['decrypt']
-  );
+  const bobAesKey = await deriveAesGcmKey(subtle, bobSecret, 'decrypt');
 
   const t2 = performance.now();
   const decryptedBuf = await subtle.decrypt(
@@ -254,28 +284,26 @@ export async function encryptWithAesGcm(message, aliceSecret, bobSecret) {
     ciphertextOnly,
     authTag,
     decryptedText,
-    verified: decryptedText === message,
+    verified: decryptedText === safeMessage,
+    kdf: 'HKDF-SHA-256',
     encryptMs: +(t1 - t0).toFixed(3),
     decryptMs: +(t3 - t2).toFixed(3),
   };
 }
 
 /**
- * Attempts AES-GCM decryption against a 1-byte tampered ciphertext to demonstrate
- * authenticated integrity verification.
+ * Attempts AES-GCM decryption against a 1-byte tampered ciphertext to verify
+ * authenticated integrity protection.
  */
 export async function testTamperedAesGcm(fullOutput, iv, bobSecret) {
-  const subtle = assertSubtleCrypto();
+  if (!fullOutput || fullOutput.length === 0) {
+    throw new Error('No ciphertext available to tamper with.');
+  }
+  const { subtle } = assertCryptoContext();
   const tampered = new Uint8Array(fullOutput);
-  tampered[0] = tampered[0] ^ 0xff; // Flip bits in first byte
+  tampered[0] = tampered[0] ^ 0xff;
 
-  const bobAesKey = await subtle.importKey(
-    'raw',
-    bobSecret,
-    { name: 'AES-GCM' },
-    false,
-    ['decrypt']
-  );
+  const bobAesKey = await deriveAesGcmKey(subtle, bobSecret, 'decrypt');
 
   try {
     await subtle.decrypt(
@@ -287,14 +315,14 @@ export async function testTamperedAesGcm(fullOutput, iv, bobSecret) {
   } catch (err) {
     return {
       rejected: true,
-      error: err?.name || 'OperationError: Authentication tag mismatch',
+      error: err?.name || 'OperationError',
       tamperedHex: toHex(tampered, 32),
     };
   }
 }
 
 /**
- * Runs a complete workflow (key establishment + AES-256-GCM encryption/decryption)
+ * Runs a complete workflow (key establishment + HKDF + AES-256-GCM)
  * for a given algorithm and message.
  */
 export async function runFullPipeline(algoId, message) {
@@ -307,6 +335,10 @@ export async function runFullPipeline(algoId, message) {
   return {
     ...kemResult,
     aes: aesResult,
-    totalMs: +(kemResult.metrics.totalKemMs + aesResult.encryptMs + aesResult.decryptMs).toFixed(3),
+    totalMs: +(
+      kemResult.metrics.totalKemMs +
+      aesResult.encryptMs +
+      aesResult.decryptMs
+    ).toFixed(3),
   };
 }

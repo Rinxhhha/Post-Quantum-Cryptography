@@ -1,17 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
-  Copy,
   Database,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldAlert,
   ShieldCheck,
   Trash2,
-  Users,
 } from 'lucide-react';
 import {
   ACCOUNT_IDS,
+  clearProfileOverride,
+  deletePqcBenchmark,
   deletePqcSession,
   fetchPqcBenchmarks,
   fetchPqcSessions,
@@ -20,10 +21,9 @@ import {
   saveProfileConfig,
   testSupabaseConnection,
 } from '../db/supabaseClient';
+import CopyButton from './CopyButton';
 
-const SQL_MIGRATION_SNIPPET = `-- Run in Supabase Dashboard -> SQL Editor
--- Creates pqc_sessions & pqc_benchmarks with RLS enabled
--- Full script: supabase/migrations/001_pqc_schema.sql`;
+const SCHEMA_PATH = 'supabase/migrations/001_pqc_schema.sql';
 
 export default function SupabaseVault({
   activeAccount,
@@ -40,15 +40,14 @@ export default function SupabaseVault({
   const [benchmarks, setBenchmarks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [copiedSql, setCopiedSql] = useState(false);
+  const [feedback, setFeedback] = useState(null);
 
-  const refreshProfileAndData = async (acct) => {
+  const refreshProfileAndData = useCallback(async (acct) => {
     const cfg = getProfileConfig(acct);
     setProfile(cfg);
     setUrlInput(cfg.url);
     setKeyInput(cfg.key);
-    setFeedback('');
+    setFeedback(null);
 
     setLoading(true);
     try {
@@ -70,11 +69,11 @@ export default function SupabaseVault({
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     refreshProfileAndData(activeAccount);
-  }, [activeAccount]);
+  }, [activeAccount, refreshProfileAndData]);
 
   const handleSaveCredentials = async (e) => {
     e.preventDefault();
@@ -82,16 +81,27 @@ export default function SupabaseVault({
     await refreshProfileAndData(activeAccount);
   };
 
+  const handleResetOverride = async () => {
+    clearProfileOverride(activeAccount);
+    await refreshProfileAndData(activeAccount);
+  };
+
   const handleSaveCurrentSession = async () => {
     if (!activeFullResult) return;
     setSaving(true);
-    setFeedback('');
+    setFeedback(null);
     try {
       await savePqcSession(activeAccount, activeFullResult, message);
-      setFeedback(`Saved encrypted ${activeFullResult.spec.shortName} session to ${profile.label}'s PostgreSQL.`);
       await refreshProfileAndData(activeAccount);
+      setFeedback({
+        type: 'emerald',
+        text: `Saved ${activeFullResult.spec.shortName} session to ${profile.label}.`,
+      });
     } catch (err) {
-      setFeedback(`Save failed: ${err?.message || 'Unknown error'}`);
+      setFeedback({
+        type: 'rose',
+        text: `Save failed: ${err?.message || 'Unknown error'}`,
+      });
     } finally {
       setSaving(false);
     }
@@ -102,55 +112,47 @@ export default function SupabaseVault({
       await deletePqcSession(activeAccount, id);
       setSessions((prev) => prev.filter((row) => row.id !== id));
     } catch (err) {
-      setFeedback(`Delete failed: ${err?.message || 'Unknown error'}`);
+      setFeedback({ type: 'rose', text: `Delete failed: ${err?.message || 'Unknown error'}` });
     }
   };
 
-  const handleCopySqlPath = () => {
-    navigator.clipboard?.writeText('supabase/migrations/001_pqc_schema.sql');
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 1800);
+  const handleDeleteBenchmark = async (id) => {
+    try {
+      await deletePqcBenchmark(activeAccount, id);
+      setBenchmarks((prev) => prev.filter((row) => row.id !== id));
+    } catch (err) {
+      setFeedback({ type: 'rose', text: `Delete failed: ${err?.message || 'Unknown error'}` });
+    }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      {/* Account Switcher & Connection Card */}
+    <div className="stack">
       <div className="card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            flexWrap: 'wrap',
-            gap: '12px',
-            marginBottom: '16px',
-          }}
-        >
+        <div className="row-between" style={{ marginBottom: '14px' }}>
           <div>
-            <span className="pill pill-emerald" style={{ marginBottom: '6px' }}>
-              <Database size={14} /> Supabase PostgreSQL Integration
-            </span>
-            <h2 style={{ margin: '4px 0 4px', fontSize: '20px' }}>
-              Dual-Account Encrypted Vault &amp; Telemetry Store
-            </h2>
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '13.5px' }}>
-              Switch between <strong>Primary DB</strong> and <strong>Secondary DB</strong> Supabase
-              PostgreSQL projects. Only ciphertexts, IVs, tags, public key previews, and timings
-              are stored—never plaintext messages or shared secrets.
+            <div className="row-gap" style={{ marginBottom: '6px' }}>
+              <span className="pill pill-emerald">
+                <Database size={12} /> PostgreSQL Vault
+              </span>
+            </div>
+            <h2 className="section-title">Encrypted Session &amp; Benchmark Store</h2>
+            <p className="section-desc">
+              Stores ciphertexts, IVs, auth tags, and timings only — never plaintext or shared
+              secrets.
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div className="row-gap">
             {ACCOUNT_IDS.map((id) => {
               const cfg = getProfileConfig(id);
               const isSelected = activeAccount === id;
               return (
                 <button
                   key={id}
-                  className={`btn ${isSelected ? 'btn-primary' : 'btn-ghost'}`}
+                  type="button"
+                  className={`btn btn-sm ${isSelected ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => onSelectAccount(id)}
                 >
-                  <Users size={14} />
                   {cfg.label}
                 </button>
               );
@@ -158,55 +160,41 @@ export default function SupabaseVault({
           </div>
         </div>
 
-        {/* Status Banner */}
         <div
-          className="card-subtle"
-          style={{
-            marginBottom: '16px',
-            borderColor: connStatus?.ok
-              ? 'rgba(16, 185, 129, 0.45)'
-              : 'rgba(245, 158, 11, 0.4)',
-            background: connStatus?.ok
-              ? 'rgba(16, 185, 129, 0.08)'
-              : 'rgba(245, 158, 11, 0.07)',
-          }}
+          className={`alert ${connStatus?.ok ? 'alert-emerald' : 'alert-amber'}`}
+          style={{ marginBottom: '14px' }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', fontSize: '13.5px' }}>
-              {connStatus?.ok ? (
-                <CheckCircle2 size={17} color="#34d399" />
-              ) : (
-                <ShieldAlert size={17} color="#fcd34d" />
-              )}
-              <span>
-                <strong>{profile.label} Status:</strong>{' '}
-                {loading ? 'Checking PostgreSQL connection…' : connStatus?.message || 'Not tested'}
+          <div className="row-between">
+            <div className="row-gap">
+              {connStatus?.ok ? <CheckCircle2 size={15} /> : <ShieldAlert size={15} />}
+              <div>
+                <strong>{profile.label}:</strong>{' '}
+                {loading ? 'Checking connection…' : connStatus?.message || 'Not tested'}
                 {connStatus?.hint && (
-                  <span style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginTop: '3px' }}>
+                  <div style={{ fontSize: '12px', opacity: 0.9, marginTop: '2px' }}>
                     {connStatus.hint}
-                  </span>
+                  </div>
                 )}
-              </span>
+              </div>
             </div>
-
             <button
-              className="btn btn-ghost"
-              style={{ padding: '6px 12px', fontSize: '12.5px' }}
+              type="button"
+              className="btn btn-ghost btn-sm"
               onClick={() => refreshProfileAndData(activeAccount)}
               disabled={loading}
             >
-              <RefreshCw size={13} /> Refresh
+              <RefreshCw size={12} /> Refresh
             </button>
           </div>
         </div>
 
-        {/* Credentials Form */}
         <form onSubmit={handleSaveCredentials} className="grid-2" style={{ alignItems: 'end' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
-              {profile.label} Supabase Project URL (<code className="mono">https://&lt;ref&gt;.supabase.co</code>)
+            <label className="field-label" htmlFor="sb-url">
+              Project URL
             </label>
             <input
+              id="sb-url"
               type="url"
               className="input-dark mono"
               value={urlInput}
@@ -215,12 +203,13 @@ export default function SupabaseVault({
             />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
-              {profile.label} Publishable Key (<code className="mono">sb_publishable_...</code>)
+            <label className="field-label" htmlFor="sb-key">
+              Publishable Key
             </label>
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div className="row-gap" style={{ flexWrap: 'nowrap' }}>
               <input
-                type="text"
+                id="sb-key"
+                type="password"
                 className="input-dark mono"
                 value={keyInput}
                 onChange={(e) => setKeyInput(e.target.value)}
@@ -233,86 +222,78 @@ export default function SupabaseVault({
           </div>
         </form>
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '10px',
-            marginTop: '14px',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-subtle)',
-            fontSize: '12px',
-            color: 'var(--text-muted)',
-          }}
-        >
-          <span>
-            Schema file: <code className="mono">{SQL_MIGRATION_SNIPPET.split('\n')[2].replace('-- Full script: ', '')}</code>
+        <div className="card-footer">
+          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+            Schema: <code className="mono">{SCHEMA_PATH}</code>
           </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button type="button" className="btn btn-ghost" style={{ padding: '5px 10px', fontSize: '12px' }} onClick={handleCopySqlPath}>
-              <Copy size={12} /> {copiedSql ? 'Copied path' : 'Copy schema path'}
-            </button>
+          <div className="row-gap">
+            <CopyButton text={SCHEMA_PATH} label="Copy Path" />
+            {profile.hasOverride && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleResetOverride}
+              >
+                <RotateCcw size={12} /> Reset Override
+              </button>
+            )}
             {activeFullResult && (
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ padding: '5px 12px', fontSize: '12px' }}
+                className="btn btn-primary btn-sm"
                 onClick={handleSaveCurrentSession}
                 disabled={saving || !connStatus?.ok}
               >
-                <Database size={13} />
-                {saving ? 'Saving…' : `Save Active ${activeFullResult.spec.shortName} Run`}
+                <Database size={12} />
+                {saving ? 'Saving…' : `Save ${activeFullResult.spec.shortName} Run`}
               </button>
             )}
           </div>
         </div>
 
         {feedback && (
-          <div style={{ marginTop: '10px', fontSize: '12.5px', color: '#6ee7b7' }}>{feedback}</div>
+          <div className={`alert alert-${feedback.type}`} style={{ marginTop: '12px' }}>
+            {feedback.text}
+          </div>
         )}
       </div>
 
-      {/* Stored Encrypted Sessions Table */}
       <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0, fontSize: '16px' }}>
-            Stored Encrypted Sessions ({sessions.length})
+        <div className="row-between" style={{ marginBottom: '12px' }}>
+          <h3 className="section-title" style={{ fontSize: '15.5px', margin: 0 }}>
+            Encrypted Sessions ({sessions.length})
           </h3>
           <span className="pill pill-cyan">public.pqc_sessions</span>
         </div>
 
         {sessions.length === 0 ? (
-          <div className="card-subtle" style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
+          <div className="empty-state">
             {connStatus?.ok
-              ? 'No sessions saved yet. Complete Step 4 or click "Save Active Run" to persist an encrypted session to PostgreSQL.'
-              : 'Connect a Supabase PostgreSQL project above to view and store encrypted sessions.'}
+              ? 'No sessions stored yet.'
+              : 'Connect a Supabase PostgreSQL database above to view stored sessions.'}
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+          <div className="table-wrap">
+            <table className="data-table">
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-strong)', color: 'var(--text-muted)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>Time</th>
-                  <th style={{ padding: '8px' }}>Algorithm</th>
-                  <th style={{ padding: '8px' }}>Quantum Status</th>
-                  <th style={{ padding: '8px' }}>Total ms</th>
-                  <th style={{ padding: '8px' }}>AES-GCM Ciphertext (Hex)</th>
-                  <th style={{ padding: '8px' }}>Actions</th>
+                <tr>
+                  <th>Time</th>
+                  <th>Algorithm</th>
+                  <th>Status</th>
+                  <th>Total</th>
+                  <th>AES-GCM Ciphertext</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {sessions.map((row) => (
-                  <tr key={row.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                    <td style={{ padding: '9px 8px', color: 'var(--text-secondary)' }}>
-                      {new Date(row.created_at).toLocaleTimeString()}
-                    </td>
-                    <td style={{ padding: '9px 8px', fontWeight: 600 }}>{row.algorithm_name}</td>
-                    <td style={{ padding: '9px 8px' }}>
+                  <tr key={row.id}>
+                    <td>{new Date(row.created_at).toLocaleTimeString()}</td>
+                    <td className="strong">{row.algorithm_name}</td>
+                    <td>
                       {row.quantum_status === 'quantum-safe' ? (
                         <span className="pill pill-emerald">
-                          <ShieldCheck size={11} /> Quantum-Safe
+                          <ShieldCheck size={11} /> Safe
                         </span>
                       ) : (
                         <span className="pill pill-rose">
@@ -320,14 +301,23 @@ export default function SupabaseVault({
                         </span>
                       )}
                     </td>
-                    <td style={{ padding: '9px 8px' }} className="mono">{row.total_ms} ms</td>
-                    <td style={{ padding: '9px 8px', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} className="mono">
+                    <td className="mono">{row.total_ms} ms</td>
+                    <td
+                      className="mono"
+                      style={{
+                        maxWidth: '220px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
                       {row.aes_ciphertext_hex}
                     </td>
-                    <td style={{ padding: '9px 8px' }}>
+                    <td>
                       <button
-                        className="btn btn-ghost"
-                        style={{ padding: '4px 8px', fontSize: '11.5px', color: '#fda4af' }}
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: '#fda4af' }}
                         onClick={() => handleDeleteSession(row.id)}
                       >
                         <Trash2 size={12} /> Delete
@@ -341,43 +331,51 @@ export default function SupabaseVault({
         )}
       </div>
 
-      {/* Stored Benchmark Runs Table */}
       <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0, fontSize: '16px' }}>
-            Stored Benchmark History ({benchmarks.length})
+        <div className="row-between" style={{ marginBottom: '12px' }}>
+          <h3 className="section-title" style={{ fontSize: '15.5px', margin: 0 }}>
+            Benchmark History ({benchmarks.length})
           </h3>
           <span className="pill pill-violet">public.pqc_benchmarks</span>
         </div>
 
         {benchmarks.length === 0 ? (
-          <div className="card-subtle" style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
-            Benchmark sweeps and RSA vs. ML-KEM comparisons saved to PostgreSQL will appear here.
+          <div className="empty-state">
+            Saved benchmark runs will appear here.
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+          <div className="table-wrap">
+            <table className="data-table">
               <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-strong)', color: 'var(--text-muted)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>Recorded</th>
-                  <th style={{ padding: '8px' }}>Algorithm</th>
-                  <th style={{ padding: '8px' }}>Total Time</th>
-                  <th style={{ padding: '8px' }}>KeyGen</th>
-                  <th style={{ padding: '8px' }}>Public Key</th>
-                  <th style={{ padding: '8px' }}>Ciphertext</th>
+                <tr>
+                  <th>Recorded</th>
+                  <th>Algorithm</th>
+                  <th>Total</th>
+                  <th>KeyGen</th>
+                  <th>Public Key</th>
+                  <th>Ciphertext</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {benchmarks.map((b) => (
-                  <tr key={b.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                    <td style={{ padding: '9px 8px', color: 'var(--text-secondary)' }}>
-                      {new Date(b.created_at).toLocaleTimeString()}
+                  <tr key={b.id}>
+                    <td>{new Date(b.created_at).toLocaleTimeString()}</td>
+                    <td className="strong">{b.algorithm_name}</td>
+                    <td className="mono">{b.total_ms} ms</td>
+                    <td className="mono">{b.keygen_ms} ms</td>
+                    <td className="mono">{b.public_key_bytes} B</td>
+                    <td className="mono">{b.kem_ciphertext_bytes} B</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: '#fda4af' }}
+                        onClick={() => handleDeleteBenchmark(b.id)}
+                      >
+                        <Trash2 size={12} /> Delete
+                      </button>
                     </td>
-                    <td style={{ padding: '9px 8px', fontWeight: 600 }}>{b.algorithm_name}</td>
-                    <td style={{ padding: '9px 8px' }} className="mono">{b.total_ms} ms</td>
-                    <td style={{ padding: '9px 8px' }} className="mono">{b.keygen_ms} ms</td>
-                    <td style={{ padding: '9px 8px' }} className="mono">{b.public_key_bytes} B</td>
-                    <td style={{ padding: '9px 8px' }} className="mono">{b.kem_ciphertext_bytes} B</td>
                   </tr>
                 ))}
               </tbody>
