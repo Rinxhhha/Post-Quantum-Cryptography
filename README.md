@@ -9,7 +9,7 @@ Interactive web application demonstrating conventional **RSA-OAEP** vs. **NIST F
 - **Step 4 — AES-256-GCM Encryption & Integrity:** Displays 96-bit IV, ciphertext, 128-bit auth tag, verified decryption, and a 1-byte tamper test.
 - **Step 5 — Performance & Size Telemetry:** Side-by-side execution time, public key size, and ciphertext size comparison.
 - **Step 6 — Quantum Threat Lab:** *"Harvest Now, Decrypt Later"* simulation contrasting Shor's Algorithm against Module-LWE lattice security.
-- **PostgreSQL Vault (Dual Account Support):** Switch between **Rinsha** and **Keerthana** Supabase PostgreSQL projects to persist encrypted session artifacts and benchmark telemetry (`public.pqc_sessions`, `public.pqc_benchmarks`).
+- **PostgreSQL Vault (Dual Database Support):** Switch between **Primary DB** and **Secondary DB** Supabase PostgreSQL projects to persist encrypted session artifacts and benchmark telemetry (`public.pqc_sessions`, `public.pqc_benchmarks`).
 
 ## Local Setup
 

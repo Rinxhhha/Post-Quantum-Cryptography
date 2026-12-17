@@ -41,7 +41,7 @@ export default function BenchmarkDashboard({
   onCompareBoth,
   isBusy,
   fullSuiteMode = false,
-  activeAccount = 'rinsha',
+  activeAccount = 'primary',
 }) {
   const [suiteResults, setSuiteResults] = useState([]);
   const [suiteRunning, setSuiteRunning] = useState(false);

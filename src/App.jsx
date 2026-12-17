@@ -71,8 +71,8 @@ export default function App() {
   const [rsaCompare, setRsaCompare] = useState(null);
   const [mlkemCompare, setMlkemCompare] = useState(null);
 
-  // Supabase PostgreSQL active profile ('rinsha' | 'keerthana')
-  const [activeAccount, setActiveAccount] = useState('rinsha');
+  // Supabase PostgreSQL active profile ('primary' | 'secondary')
+  const [activeAccount, setActiveAccount] = useState('primary');
   const [dbNote, setDbNote] = useState('');
 
   const [isBusy, setIsBusy] = useState(false);

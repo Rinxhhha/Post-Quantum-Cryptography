@@ -1,24 +1,22 @@
 import { createClient } from '@supabase/supabase-js';
 import { toHex } from '../crypto/pqcEngine';
 
-const STORAGE_KEY = 'qshield_supabase_profiles_v1';
+const STORAGE_KEY = 'qshield_supabase_profiles_v2';
 
-export const ACCOUNT_IDS = ['rinsha', 'keerthana'];
+export const ACCOUNT_IDS = ['primary', 'secondary'];
 
 export const ACCOUNT_META = {
-  rinsha: {
-    id: 'rinsha',
-    label: 'Rinsha',
-    repo: 'Rinxhhha/Post-Quantum-Cryptography',
-    envUrl: import.meta.env.VITE_SUPABASE_RINSHA_URL || '',
-    envKey: import.meta.env.VITE_SUPABASE_RINSHA_KEY || '',
+  primary: {
+    id: 'primary',
+    label: 'Primary DB',
+    envUrl: import.meta.env.VITE_SUPABASE_PRIMARY_URL || '',
+    envKey: import.meta.env.VITE_SUPABASE_PRIMARY_KEY || '',
   },
-  keerthana: {
-    id: 'keerthana',
-    label: 'Keerthana',
-    repo: 'keerthana-2006622/Post-Quantum-Cryptography',
-    envUrl: import.meta.env.VITE_SUPABASE_KEERTHANA_URL || '',
-    envKey: import.meta.env.VITE_SUPABASE_KEERTHANA_KEY || '',
+  secondary: {
+    id: 'secondary',
+    label: 'Secondary DB',
+    envUrl: import.meta.env.VITE_SUPABASE_SECONDARY_URL || '',
+    envKey: import.meta.env.VITE_SUPABASE_SECONDARY_KEY || '',
   },
 };
 
@@ -32,7 +30,7 @@ function loadStoredOverrides() {
 }
 
 export function getProfileConfig(accountId) {
-  const meta = ACCOUNT_META[accountId] || ACCOUNT_META.rinsha;
+  const meta = ACCOUNT_META[accountId] || ACCOUNT_META.primary;
   const overrides = loadStoredOverrides()[accountId] || {};
   const url = (overrides.url ?? meta.envUrl ?? '').trim();
   const key = (overrides.key ?? meta.envKey ?? '').trim();
@@ -102,7 +100,7 @@ export async function testSupabaseConnection(accountId) {
           : undefined,
     };
   }
-  return { ok: true, message: `Connected to ${cfg.label}'s Supabase PostgreSQL` };
+  return { ok: true, message: `Connected to ${cfg.label} (Supabase PostgreSQL)` };
 }
 
 export async function savePqcSession(accountId, fullResult, message) {

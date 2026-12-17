@@ -4,7 +4,7 @@
 create table if not exists public.pqc_sessions (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
-  account_label text not null check (account_label in ('rinsha', 'keerthana', 'custom')),
+  account_label text not null check (account_label in ('primary', 'secondary', 'custom')),
   algorithm_id text not null,
   algorithm_name text not null,
   quantum_status text not null check (quantum_status in ('vulnerable', 'quantum-safe')),
@@ -34,7 +34,7 @@ create index if not exists idx_pqc_sessions_account_algo
 create table if not exists public.pqc_benchmarks (
   id uuid primary key default gen_random_uuid(),
   created_at timestamptz not null default now(),
-  account_label text not null check (account_label in ('rinsha', 'keerthana', 'custom')),
+  account_label text not null check (account_label in ('primary', 'secondary', 'custom')),
   algorithm_id text not null,
   algorithm_name text not null,
   total_ms double precision not null check (total_ms >= 0),

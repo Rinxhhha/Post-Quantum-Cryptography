@@ -134,7 +134,7 @@ export default function SupabaseVault({
               Dual-Account Encrypted Vault &amp; Telemetry Store
             </h2>
             <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '13.5px' }}>
-              Switch between <strong>Rinsha</strong> and <strong>Keerthana</strong> Supabase
+              Switch between <strong>Primary DB</strong> and <strong>Secondary DB</strong> Supabase
               PostgreSQL projects. Only ciphertexts, IVs, tags, public key previews, and timings
               are stored—never plaintext messages or shared secrets.
             </p>
