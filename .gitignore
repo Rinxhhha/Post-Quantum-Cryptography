@@ -1,0 +1,13 @@
+# Dependencies & build
+node_modules/
+dist/
+.vite/
+
+# Environment variables (never commit secrets or API keys)
+.env
+.env.local
+.env.*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
