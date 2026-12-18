@@ -65,6 +65,7 @@ const NAV_ITEMS = [
 export default function App() {
   const [activeNav, setActiveNav] = useState('workflow');
   const [currentStep, setCurrentStep] = useState(1);
+  const [navHistory, setNavHistory] = useState([]);
 
   const [message, setMessage] = useState('My personal banking information.');
   const [selectedAlgo, setSelectedAlgo] = useState('ml-kem-768');
@@ -83,6 +84,54 @@ export default function App() {
 
   const algoSpec = ALGORITHMS[selectedAlgo];
   const accountCfg = getProfileConfig(activeAccount);
+
+  const navigateTo = (nextNav, nextStep = currentStep) => {
+    if (nextNav === activeNav && nextStep === currentStep) return;
+    setNavHistory((prev) => [...prev.slice(-24), { nav: activeNav, step: currentStep }]);
+    setActiveNav(nextNav);
+    setCurrentStep(nextStep);
+  };
+
+  const goToStep = (nextStep) => {
+    if (activeNav === 'workflow' && nextStep === currentStep) return;
+    setNavHistory((prev) => [...prev.slice(-24), { nav: activeNav, step: currentStep }]);
+    setActiveNav('workflow');
+    setCurrentStep(nextStep);
+  };
+
+  const prevEntry = navHistory[navHistory.length - 1] || null;
+  const canGoBack = Boolean(
+    prevEntry || activeNav !== 'workflow' || (activeNav === 'workflow' && currentStep > 1)
+  );
+
+  const getPageLabel = (nav, step) => {
+    if (nav === 'workflow') return `Demo · Step ${step}`;
+    return NAV_ITEMS.find((item) => item.id === nav)?.label || 'Previous';
+  };
+
+  const backLabel = prevEntry
+    ? `Back to ${getPageLabel(prevEntry.nav, prevEntry.step)}`
+    : activeNav !== 'workflow'
+    ? `Back to Demo · Step ${currentStep}`
+    : currentStep > 1
+    ? `Back to Step ${currentStep - 1}`
+    : 'Back';
+
+  const handleGoBack = () => {
+    if (prevEntry) {
+      setNavHistory((prev) => prev.slice(0, -1));
+      setActiveNav(prevEntry.nav);
+      setCurrentStep(prevEntry.step);
+      return;
+    }
+    if (activeNav !== 'workflow') {
+      setActiveNav('workflow');
+      return;
+    }
+    if (currentStep > 1) {
+      setCurrentStep((s) => Math.max(1, s - 1));
+    }
+  };
 
   const handleMessageChange = (nextMessage) => {
     setMessage(nextMessage);
@@ -234,8 +283,7 @@ export default function App() {
       setAesResult(activeRun.aes);
       setRsaCompare(rsaRes);
       setMlkemCompare(pqcRes);
-      setActiveNav('workflow');
-      setCurrentStep(3);
+      navigateTo('workflow', 3);
     } catch (err) {
       setErrorMsg(err?.message || 'Full demo run failed.');
     } finally {
@@ -253,8 +301,7 @@ export default function App() {
     setMlkemCompare(null);
     setDbNote('');
     setErrorMsg('');
-    setActiveNav('workflow');
-    setCurrentStep(2);
+    navigateTo('workflow', 2);
   };
 
   const isStepDone = (num) => {
@@ -299,7 +346,7 @@ export default function App() {
                   key={item.id}
                   type="button"
                   className={`nav-tab ${activeNav === item.id ? 'active' : ''}`}
-                  onClick={() => setActiveNav(item.id)}
+                  onClick={() => navigateTo(item.id)}
                 >
                   <Icon size={14} />
                   <span>{item.label}</span>
@@ -326,6 +373,18 @@ export default function App() {
       </header>
 
       <main className="content-wrap">
+        <div className="section-backbar">
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={handleGoBack}
+            disabled={!canGoBack}
+            aria-label={backLabel}
+          >
+            <ArrowLeft size={14} /> {backLabel}
+          </button>
+        </div>
+
         {errorMsg && (
           <div className="alert alert-rose" style={{ marginBottom: '16px' }}>
             {errorMsg}
@@ -344,7 +403,7 @@ export default function App() {
                     type="button"
                     className={`step-btn ${active ? 'active' : ''} ${done ? 'done' : ''}`}
                     aria-current={active ? 'step' : undefined}
-                    onClick={() => setCurrentStep(s.num)}
+                    onClick={() => goToStep(s.num)}
                   >
                     <span className="step-num">{s.num}</span>
                     <span className="step-label">{s.title}</span>
@@ -400,7 +459,7 @@ export default function App() {
                     type="button"
                     className="btn btn-primary"
                     disabled={!message.trim()}
-                    onClick={() => setCurrentStep(2)}
+                    onClick={() => goToStep(2)}
                   >
                     Select Algorithm <ArrowRight size={14} />
                   </button>
@@ -490,10 +549,10 @@ export default function App() {
                 </div>
 
                 <div className="card-footer">
-                  <button type="button" className="btn btn-ghost" onClick={() => setCurrentStep(1)}>
+                  <button type="button" className="btn btn-ghost" onClick={handleGoBack}>
                     <ArrowLeft size={14} /> Back
                   </button>
-                  <button type="button" className="btn btn-primary" onClick={() => setCurrentStep(3)}>
+                  <button type="button" className="btn btn-primary" onClick={() => goToStep(3)}>
                     Establish Connection <ArrowRight size={14} />
                   </button>
                 </div>
@@ -616,14 +675,14 @@ export default function App() {
                 </div>
 
                 <div className="card-footer">
-                  <button type="button" className="btn btn-ghost" onClick={() => setCurrentStep(2)}>
+                  <button type="button" className="btn btn-ghost" onClick={handleGoBack}>
                     <ArrowLeft size={14} /> Back
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary"
                     disabled={!kemResult}
-                    onClick={() => setCurrentStep(4)}
+                    onClick={() => goToStep(4)}
                   >
                     Encrypt Message <ArrowRight size={14} />
                   </button>
@@ -666,7 +725,7 @@ export default function App() {
                         className="btn btn-ghost"
                         onClick={() => {
                           if (!accountCfg.configured) {
-                            setActiveNav('database');
+                            navigateTo('database');
                             return;
                           }
                           persistSessionIfConfigured(activeFullResult);
@@ -763,7 +822,7 @@ export default function App() {
                 )}
 
                 <div className="card-footer">
-                  <button type="button" className="btn btn-ghost" onClick={() => setCurrentStep(3)}>
+                  <button type="button" className="btn btn-ghost" onClick={handleGoBack}>
                     <ArrowLeft size={14} /> Back
                   </button>
                   <button
@@ -771,7 +830,7 @@ export default function App() {
                     className="btn btn-primary"
                     onClick={() => {
                       if (!rsaCompare || !mlkemCompare) handleCompareBoth();
-                      setCurrentStep(5);
+                      goToStep(5);
                     }}
                   >
                     Compare Results <ArrowRight size={14} />
@@ -792,10 +851,10 @@ export default function App() {
                   activeAccount={activeAccount}
                 />
                 <div className="row-between">
-                  <button type="button" className="btn btn-ghost" onClick={() => setCurrentStep(4)}>
+                  <button type="button" className="btn btn-ghost" onClick={handleGoBack}>
                     <ArrowLeft size={14} /> Back
                   </button>
-                  <button type="button" className="btn btn-primary" onClick={() => setCurrentStep(6)}>
+                  <button type="button" className="btn btn-primary" onClick={() => goToStep(6)}>
                     Quantum Threat Lab <ArrowRight size={14} />
                   </button>
                 </div>
@@ -811,13 +870,13 @@ export default function App() {
                   activeResult={activeFullResult}
                 />
                 <div className="row-between">
-                  <button type="button" className="btn btn-ghost" onClick={() => setCurrentStep(5)}>
+                  <button type="button" className="btn btn-ghost" onClick={handleGoBack}>
                     <ArrowLeft size={14} /> Back
                   </button>
                   <button
                     type="button"
                     className="btn btn-emerald"
-                    onClick={() => setActiveNav('advisor')}
+                    onClick={() => navigateTo('advisor')}
                   >
                     <Sparkles size={14} /> Open Security Advisor
                   </button>

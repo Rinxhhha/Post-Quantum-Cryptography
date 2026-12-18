@@ -161,6 +161,12 @@ textarea:focus-visible {
   padding: 24px 20px 56px;
 }
 
+.section-backbar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
 /* Minimal Stepper */
 .stepper {
   display: grid;
