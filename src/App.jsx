@@ -4,12 +4,14 @@ import {
   ArrowLeft,
   ArrowRight,
   BarChart3,
+  BookOpen,
   Bot,
   CheckCircle2,
   Cpu,
   Database,
   Eye,
   KeyRound,
+  Layers,
   Lock,
   Play,
   Shield,
@@ -31,6 +33,7 @@ import BenchmarkDashboard from './components/BenchmarkDashboard';
 import CopyButton from './components/CopyButton';
 import PqcAdvisor from './components/PqcAdvisor';
 import QuantumThreatLab from './components/QuantumThreatLab';
+import ResearchDocs from './components/ResearchDocs';
 import SupabaseVault from './components/SupabaseVault';
 import {
   getProfileConfig,
@@ -59,6 +62,7 @@ const NAV_ITEMS = [
   { id: 'benchmarks', label: 'Benchmarks', icon: BarChart3 },
   { id: 'quantum', label: 'Threat Lab', icon: Cpu },
   { id: 'advisor', label: 'Advisor', icon: Bot },
+  { id: 'research', label: 'Research', icon: BookOpen },
   { id: 'database', label: 'Vault', icon: Database },
 ];
 
@@ -68,6 +72,8 @@ export default function App() {
   const [navHistory, setNavHistory] = useState([]);
 
   const [message, setMessage] = useState('My personal banking information.');
+  const [aadText, setAadText] = useState('Q-Shield-Session-v1');
+  const [aesBits, setAesBits] = useState(256);
   const [selectedAlgo, setSelectedAlgo] = useState('ml-kem-768');
 
   const [kemResult, setKemResult] = useState(null);
@@ -143,6 +149,26 @@ export default function App() {
     setErrorMsg('');
   };
 
+  const handleAadChange = (nextAad) => {
+    setAadText(nextAad);
+    setAesResult(null);
+    setTamperTest(null);
+    setRsaCompare(null);
+    setMlkemCompare(null);
+    setDbNote('');
+    setErrorMsg('');
+  };
+
+  const handleAesBitsChange = (bits) => {
+    setAesBits(bits);
+    setAesResult(null);
+    setTamperTest(null);
+    setRsaCompare(null);
+    setMlkemCompare(null);
+    setDbNote('');
+    setErrorMsg('');
+  };
+
   const handleSelectAlgo = (id) => {
     setSelectedAlgo(id);
     setKemResult(null);
@@ -189,7 +215,8 @@ export default function App() {
       const aes = await encryptWithAesGcm(
         message,
         kemResult.aliceSecret,
-        kemResult.bobSecret
+        kemResult.bobSecret,
+        { aadText, aesBits }
       );
       setAesResult(aes);
       const combined = {
@@ -208,20 +235,21 @@ export default function App() {
       }
       persistSessionIfConfigured(combined);
     } catch (err) {
-      setErrorMsg(err?.message || 'AES-256-GCM encryption failed.');
+      setErrorMsg(err?.message || 'AES-GCM encryption failed.');
     } finally {
       setIsBusy(false);
     }
   };
 
-  const handleTamperTest = async () => {
+  const handleTamperTest = async (mode = 'ciphertext') => {
     if (!aesResult || !kemResult) return;
     setErrorMsg('');
     try {
       const res = await testTamperedAesGcm(
         aesResult.fullOutput,
         aesResult.iv,
-        kemResult.bobSecret
+        kemResult.bobSecret,
+        { aadText: aesResult.aadText, aesBits: aesResult.aesBits, mode }
       );
       setTamperTest(res);
     } catch (err) {
@@ -231,18 +259,21 @@ export default function App() {
 
   const getComparisonPairIds = () => {
     const rsaId = selectedAlgo.startsWith('rsa') ? selectedAlgo : 'rsa-2048';
-    const pqcId = selectedAlgo.startsWith('ml-kem') ? selectedAlgo : 'ml-kem-768';
+    const pqcId =
+      selectedAlgo.startsWith('ml-kem') || selectedAlgo.startsWith('hybrid')
+        ? selectedAlgo
+        : 'ml-kem-768';
     return { rsaId, pqcId };
   };
 
-  const handleCompareBoth = async () => {
+  const runComparisonPair = async (rsaId, pqcId) => {
     setIsBusy(true);
     setErrorMsg('');
     try {
-      const { rsaId, pqcId } = getComparisonPairIds();
+      const opts = { aadText, aesBits };
       const [rsaRes, pqcRes] = await Promise.all([
-        runFullPipeline(rsaId, message),
-        runFullPipeline(pqcId, message),
+        runFullPipeline(rsaId, message, opts),
+        runFullPipeline(pqcId, message, opts),
       ]);
       setRsaCompare(rsaRes);
       setMlkemCompare(pqcRes);
@@ -266,6 +297,15 @@ export default function App() {
     }
   };
 
+  const handleCompareBoth = async () => {
+    const { rsaId, pqcId } = getComparisonPairIds();
+    await runComparisonPair(rsaId, pqcId);
+  };
+
+  const handleCompareEquivalent = async () => {
+    await runComparisonPair('rsa-3072', 'ml-kem-768');
+  };
+
   const handleRunFullDemo = async () => {
     setIsBusy(true);
     setErrorMsg('');
@@ -273,9 +313,10 @@ export default function App() {
     setDbNote('');
     try {
       const { rsaId, pqcId } = getComparisonPairIds();
+      const opts = { aadText, aesBits };
       const [rsaRes, pqcRes] = await Promise.all([
-        runFullPipeline(rsaId, message),
-        runFullPipeline(pqcId, message),
+        runFullPipeline(rsaId, message, opts),
+        runFullPipeline(pqcId, message, opts),
       ]);
       const activeRun = selectedAlgo === rsaId ? rsaRes : pqcRes;
 
@@ -291,9 +332,10 @@ export default function App() {
     }
   };
 
-  const handleApplyAdvisor = (recommendedAlgo, sampleMsg) => {
+  const handleApplyAdvisor = (recommendedAlgo, sampleMsg, recommendedAad = '') => {
     setSelectedAlgo(recommendedAlgo);
     setMessage(sampleMsg);
+    if (recommendedAad) setAadText(recommendedAad);
     setKemResult(null);
     setAesResult(null);
     setTamperTest(null);
@@ -451,6 +493,37 @@ export default function App() {
                   ))}
                 </div>
 
+                <div className="grid-2" style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid var(--border)' }}>
+                  <div>
+                    <label htmlFor="aad-input" className="field-label">
+                      Optional Associated Data (AAD — Authenticated, Unencrypted)
+                    </label>
+                    <input
+                      id="aad-input"
+                      type="text"
+                      className="input-dark mono"
+                      value={aadText}
+                      onChange={(e) => handleAadChange(e.target.value)}
+                      placeholder="Optional header / context string…"
+                    />
+                  </div>
+                  <div>
+                    <span className="field-label">AES-GCM Symmetric Key Length</span>
+                    <div className="row-gap">
+                      {[256, 128].map((bits) => (
+                        <button
+                          key={bits}
+                          type="button"
+                          className={`btn btn-sm ${aesBits === bits ? 'btn-primary' : 'btn-ghost'}`}
+                          onClick={() => handleAesBitsChange(bits)}
+                        >
+                          AES-{bits}-GCM {bits === 256 ? '(Recommended · ~128-bit PQ)' : '(~64-bit PQ)'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="card-footer">
                   <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
                     Active algorithm: <strong style={{ color: 'var(--text-primary)' }}>{algoSpec.shortName}</strong>
@@ -546,6 +619,39 @@ export default function App() {
                       })}
                     </div>
                   </div>
+                </div>
+
+                <div className="card-subtle" style={{ marginTop: '14px' }}>
+                  <div className="row-between" style={{ marginBottom: '10px' }}>
+                    <div className="row-gap">
+                      <Layers size={14} color="#22d3ee" />
+                      <strong style={{ fontSize: '13.5px' }}>
+                        Hybrid Construction (Active Migration Path — NIST IR 8547)
+                      </strong>
+                    </div>
+                    <span className="pill pill-cyan">
+                      <ShieldCheck size={11} /> Classical PFS + Quantum-Safe
+                    </span>
+                  </div>
+                  {(() => {
+                    const h = ALGORITHMS['hybrid-ecdh-mlkem768'];
+                    const selected = selectedAlgo === 'hybrid-ecdh-mlkem768';
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectAlgo('hybrid-ecdh-mlkem768')}
+                        className={`option-card ${selected ? 'selected-emerald' : ''}`}
+                      >
+                        <div className="row-between">
+                          <strong style={{ fontSize: '13.5px' }}>{h.name}</strong>
+                          {selected && <CheckCircle2 size={15} color="#34d399" />}
+                        </div>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                          {h.assumption} · {h.nistLevel}
+                        </div>
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 <div className="card-footer">
@@ -659,6 +765,12 @@ export default function App() {
                           ? `KeyGen ${kemResult.metrics.keygenMs} ms · Encaps ${kemResult.metrics.encapsMs} ms · Decaps ${kemResult.metrics.decapsMs} ms`
                           : 'Waiting for Bob’s public key…'}
                       </div>
+                      {kemResult?.hybridBreakdown && (
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                          Hybrid wire: ECDH P-256 ({kemResult.hybridBreakdown.ecdhShareBytes} B) +
+                          ML-KEM-768 ({kemResult.hybridBreakdown.mlkemCtBytes} B)
+                        </div>
+                      )}
                     </div>
                     <div>
                       <div className="row-between" style={{ marginBottom: '4px' }}>
@@ -672,6 +784,39 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                </div>
+
+                <div className="card-subtle" style={{ marginTop: '14px' }}>
+                  <div className="row-between" style={{ marginBottom: '10px' }}>
+                    <div className="row-gap">
+                      <Layers size={14} color="#22d3ee" />
+                      <strong style={{ fontSize: '13.5px' }}>
+                        Hybrid Construction (Active Migration Path — NIST IR 8547)
+                      </strong>
+                    </div>
+                    <span className="pill pill-cyan">
+                      <ShieldCheck size={11} /> Classical PFS + Quantum-Safe
+                    </span>
+                  </div>
+                  {(() => {
+                    const h = ALGORITHMS['hybrid-ecdh-mlkem768'];
+                    const selected = selectedAlgo === 'hybrid-ecdh-mlkem768';
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectAlgo('hybrid-ecdh-mlkem768')}
+                        className={`option-card ${selected ? 'selected-emerald' : ''}`}
+                      >
+                        <div className="row-between">
+                          <strong style={{ fontSize: '13.5px' }}>{h.name}</strong>
+                          {selected && <CheckCircle2 size={15} color="#34d399" />}
+                        </div>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                          {h.assumption} · {h.nistLevel}
+                        </div>
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 <div className="card-footer">
@@ -696,12 +841,12 @@ export default function App() {
                   <div>
                     <div className="row-gap" style={{ marginBottom: '6px' }}>
                       <span className="pill pill-cyan">Step 4 of 6</span>
-                      <span className="pill">HKDF-SHA-256 + AES-256-GCM</span>
+                      <span className="pill">HKDF-SHA-256 + AES-{aesBits}-GCM</span>
                     </div>
                     <h2 className="section-title">Encrypt &amp; Verify Integrity</h2>
                     <p className="section-desc">
-                      Derives an AES-256-GCM key via HKDF-SHA-256 and verifies authenticated
-                      decryption.
+                      Derives an AES-{aesBits}-GCM key via HKDF-SHA-256, binds optional Associated
+                      Data, and verifies the 128-bit authentication tag.
                     </p>
                   </div>
                   <div className="row-gap">
@@ -715,8 +860,21 @@ export default function App() {
                       {aesResult ? 'Re-Encrypt' : 'Encrypt & Decrypt'}
                     </button>
                     {aesResult && (
-                      <button type="button" className="btn btn-danger" onClick={handleTamperTest}>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        onClick={() => handleTamperTest('ciphertext')}
+                      >
                         <Zap size={14} /> Tamper 1 Byte
+                      </button>
+                    )}
+                    {aesResult?.aadText && (
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        onClick={() => handleTamperTest('aad')}
+                      >
+                        <Zap size={14} /> Tamper AAD
                       </button>
                     )}
                     {aesResult && (
@@ -783,6 +941,14 @@ export default function App() {
                         </div>
                         <div className="hex-box">{toHex(aesResult.authTag)}</div>
                       </div>
+                      {aesResult.aadText && (
+                        <div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                            Authenticated Associated Data (AAD)
+                          </div>
+                          <div className="hex-box">{aesResult.aadText}</div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="card-subtle stack" style={{ gap: '10px' }}>
@@ -804,11 +970,16 @@ export default function App() {
                         <div className={`alert ${tamperTest.rejected ? 'alert-rose' : 'alert-amber'}`}>
                           <div style={{ fontWeight: 600, marginBottom: '3px' }}>
                             {tamperTest.rejected
-                              ? 'Tamper Test Passed: Ciphertext Rejected'
+                              ? tamperTest.mode === 'aad'
+                                ? 'Tamper Test Passed: Modified AAD Rejected'
+                                : 'Tamper Test Passed: Ciphertext Rejected'
                               : 'Warning: Ciphertext Accepted'}
                           </div>
                           <div style={{ fontSize: '12px' }}>
-                            Flipping 1 byte triggered <code className="mono">{tamperTest.error}</code>.
+                            {tamperTest.mode === 'aad'
+                              ? 'Modifying Associated Data triggered '
+                              : 'Flipping 1 byte triggered '}
+                            <code className="mono">{tamperTest.error}</code>.
                           </div>
                         </div>
                       ) : (
@@ -843,9 +1014,11 @@ export default function App() {
               <div className="stack">
                 <BenchmarkDashboard
                   message={message}
+                  cryptoOptions={{ aadText, aesBits }}
                   rsaResult={rsaCompare}
                   mlkemResult={mlkemCompare}
                   onCompareBoth={handleCompareBoth}
+                  onCompareEquivalent={handleCompareEquivalent}
                   isBusy={isBusy}
                   fullSuiteMode={false}
                   activeAccount={activeAccount}
@@ -889,9 +1062,11 @@ export default function App() {
         {activeNav === 'benchmarks' && (
           <BenchmarkDashboard
             message={message}
+            cryptoOptions={{ aadText, aesBits }}
             rsaResult={rsaCompare}
             mlkemResult={mlkemCompare}
             onCompareBoth={handleCompareBoth}
+            onCompareEquivalent={handleCompareEquivalent}
             isBusy={isBusy}
             fullSuiteMode={true}
             activeAccount={activeAccount}
@@ -910,6 +1085,8 @@ export default function App() {
         {activeNav === 'advisor' && (
           <PqcAdvisor onApplyRecommendation={handleApplyAdvisor} />
         )}
+
+        {activeNav === 'research' && <ResearchDocs />}
 
         {activeNav === 'database' && (
           <SupabaseVault

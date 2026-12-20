@@ -1,41 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cpu, Eye, Lock, ShieldAlert, ShieldCheck, Unlock, Zap } from 'lucide-react';
+import { CalendarClock, Cpu, Eye, Lock, ShieldAlert, ShieldCheck, Unlock, Zap } from 'lucide-react';
 import { toHex } from '../crypto/pqcEngine';
-
-const THREAT_MATRIX = [
-  {
-    scheme: 'RSA-2048 / 3072',
-    assumption: 'Integer Factorization (N = p × q)',
-    quantumAlgo: "Shor's Algorithm",
-    impact: 'Broken (Polynomial)',
-    status: 'vulnerable',
-    mitigation: 'Migrate to ML-KEM (FIPS 203)',
-  },
-  {
-    scheme: 'ECC / ECDH / ECDSA',
-    assumption: 'Elliptic Curve Discrete Log',
-    quantumAlgo: "Shor's Algorithm",
-    impact: 'Broken (Polynomial)',
-    status: 'vulnerable',
-    mitigation: 'Use ML-KEM + X25519 Hybrid',
-  },
-  {
-    scheme: 'ML-KEM-768 / 1024',
-    assumption: 'Module-LWE (Lattice)',
-    quantumAlgo: 'No efficient attack',
-    impact: 'Quantum-Safe',
-    status: 'safe',
-    mitigation: 'NIST FIPS 203 Standard',
-  },
-  {
-    scheme: 'AES-256-GCM',
-    assumption: 'Symmetric Block Cipher',
-    quantumAlgo: "Grover's Search",
-    impact: '128-bit PQ Security',
-    status: 'caution-safe',
-    mitigation: 'Keep 256-bit key lengths',
-  },
-];
+import { QUANTUM_THREAT_MATRIX } from '../data/researchSpec';
 
 export default function QuantumThreatLab({
   message,
@@ -79,24 +45,30 @@ export default function QuantumThreatLab({
   };
 
   const capturedRsa = rsaResult || (activeResult?.spec?.kind === 'rsa' ? activeResult : null);
-  const capturedPqc = mlkemResult || (activeResult?.spec?.kind === 'ml-kem' ? activeResult : null);
+  const capturedPqc =
+    mlkemResult ||
+    (activeResult?.spec?.kind === 'ml-kem' || activeResult?.spec?.kind === 'hybrid'
+      ? activeResult
+      : null);
   const attackDone = attackLaunched && attackProgress === 100;
 
   return (
     <div className="stack">
       <div className="card">
         <div className="row-between">
-          <div style={{ maxWidth: '640px' }}>
+          <div style={{ maxWidth: '660px' }}>
             <div className="row-gap" style={{ marginBottom: '6px' }}>
               <span className="pill pill-rose">
-                <Cpu size={12} /> Quantum Threat Lab
+                <Cpu size={12} /> Quantum Threat Lab (Step 6)
               </span>
               <span className="pill pill-amber">Harvest Now, Decrypt Later</span>
             </div>
-            <h2 className="section-title">Shor&apos;s Algorithm vs. Module-LWE Lattice</h2>
+            <h2 className="section-title">Shor&apos;s Algorithm vs. Module-LWE &amp; Grover&apos;s Impact</h2>
             <p className="section-desc">
-              Adversaries can record encrypted traffic today and factor classical public keys later
-              using a Cryptographically Relevant Quantum Computer (CRQC).
+              Peter Shor&apos;s algorithm (1994) solves integer factorization and discrete logarithms
+              in polynomial time—breaking RSA, DH, ECDH, ECDSA, and EdDSA regardless of classical key
+              size. Grover&apos;s algorithm only gives a quadratic speedup against AES-GCM (halving
+              AES-128 → ~64 bits, AES-256 → ~128 bits).
             </p>
           </div>
           <div className="row-gap">
@@ -117,7 +89,7 @@ export default function QuantumThreatLab({
             <div className="row-between mono" style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px' }}>
               <span>
                 {attackDone
-                  ? 'CRQC period-finding complete'
+                  ? 'CRQC period-finding complete (<1M physical qubits estimate on fault-tolerant hardware)'
                   : 'Running quantum period-finding simulation…'}
               </span>
               <span>{attackProgress}%</span>
@@ -163,7 +135,7 @@ export default function QuantumThreatLab({
               </div>
               <div style={{ fontSize: '12.5px', marginBottom: '8px' }}>
                 {capturedRsa
-                  ? 'Recovered private key unwraps the AES session key:'
+                  ? 'Larger classical RSA moduli do not restore security once a CRQC exists:'
                   : 'Simulated recovery on your current payload:'}
               </div>
               <div className="hex-box accent-rose">
@@ -172,8 +144,8 @@ export default function QuantumThreatLab({
             </div>
           ) : (
             <div className="card-subtle" style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-              Classical factoring is sub-exponential, but Shor&apos;s algorithm solves it in
-              polynomial time <code className="mono">O((log N)³)</code>.
+              Resource estimates for factoring RSA-2048 have dropped below 1 million physical
+              qubits on hypothetical fault-tolerant machines (hours to days).
             </div>
           )}
         </div>
@@ -196,17 +168,18 @@ export default function QuantumThreatLab({
 
           <div className="hex-box accent-emerald" style={{ marginBottom: '12px' }}>
             {capturedPqc
-              ? `ML-KEM Ciphertext (${capturedPqc.metrics.kemCiphertextBytes} B): ${toHex(capturedPqc.cipherText, 24)}`
-              : 'No live ML-KEM run yet — run ML-KEM or Compare to inspect captured bytes.'}
+              ? `${capturedPqc.spec.shortName} Wire (${capturedPqc.metrics.kemCiphertextBytes} B): ${toHex(capturedPqc.cipherText, 24)}`
+              : 'No live ML-KEM/Hybrid run yet — run ML-KEM or Compare to inspect captured bytes.'}
           </div>
 
           {attackDone ? (
             <div className="alert alert-emerald">
               <div style={{ fontWeight: 600, marginBottom: '4px' }}>
-                Attack Failed — Lattice Intact
+                Attack Failed — Module-LWE Lattice Intact
               </div>
               <div style={{ fontSize: '12.5px', marginBottom: '8px' }}>
-                Shor&apos;s algorithm cannot solve noisy Module-LWE equations (<code className="mono">A·s + e</code>).
+                Shor&apos;s algorithm cannot solve noisy Module-LWE equations (<code className="mono">A·s + e</code>),
+                and AES-256 retains ~128-bit security against Grover&apos;s search:
               </div>
               <div className="hex-box accent-emerald">
                 {capturedPqc
@@ -216,34 +189,44 @@ export default function QuantumThreatLab({
             </div>
           ) : (
             <div className="card-subtle" style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
-              ML-KEM (FIPS 203) combined with HKDF-SHA-256 and AES-256-GCM resists both Shor&apos;s
-              and Grover&apos;s quantum attacks.
+              NIST continues to approve AES-128, AES-192, and AES-256 (preferring AES-256 for
+              long-lived confidentiality) once the key is established via ML-KEM or Hybrid KEM.
             </div>
           )}
         </div>
       </div>
 
+      {/* NIST IR 8547 Guidance Banner */}
+      <div className="alert alert-amber">
+        <div className="row-gap" style={{ fontWeight: 600, marginBottom: '3px' }}>
+          <CalendarClock size={15} /> NIST IR 8547 Transition Timeline
+        </div>
+        <div style={{ fontSize: '12.5px' }}>
+          NIST transition guidance (IR 8547) <strong>deprecates</strong> classical public-key
+          algorithms (RSA, DH, ECDH, ECDSA) after <strong>2030</strong> and{' '}
+          <strong>disallows</strong> them after <strong>2035</strong> for many government uses.
+        </div>
+      </div>
+
       <div className="card">
         <h3 className="section-title" style={{ fontSize: '15.5px', marginBottom: '10px' }}>
-          Cryptographic Assumptions Matrix
+          Table 4. Quantum Impact Summary &amp; Recommended Replacements
         </h3>
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th>Algorithm</th>
+                <th>Cryptographic Primitive</th>
                 <th>Hardness Assumption</th>
-                <th>Quantum Threat</th>
-                <th>Impact</th>
-                <th>Migration</th>
+                <th>Quantum Vulnerability</th>
+                <th>Replacement</th>
               </tr>
             </thead>
             <tbody>
-              {THREAT_MATRIX.map((row) => (
+              {QUANTUM_THREAT_MATRIX.map((row) => (
                 <tr key={row.scheme}>
                   <td className="strong">{row.scheme}</td>
                   <td>{row.assumption}</td>
-                  <td className="mono">{row.quantumAlgo}</td>
                   <td>
                     <span
                       className={`pill ${
